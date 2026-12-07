@@ -300,6 +300,21 @@ def next_unpublished(kind=None):
     return None, None
 
 
+def is_case_hash(h):
+    return any(k == "case" and post_hash(t) == h for t, k in fetch_bank())
+
+
+def case_due_today():
+    """Кейс має виходити щодня. Якщо слот 13:00 минув, а кейсу сьогодні ще не було
+       (ранковий пост чекав рішення, кейс пропустили), наступний слот теж пропонує кейс."""
+    if POST_HOUR_3 is None:
+        return False
+    now = datetime.now(TZ)
+    return (now.hour > POST_HOUR_3
+            and state_get("last_case_date") != now.date().isoformat()
+            and remaining_count("case") > 0)
+
+
 def remaining_count(kind=None):
     return sum(
         1 for t, k in fetch_bank()
@@ -466,6 +481,8 @@ async def publish_pending(bot, text_override=None):
     if ok:
         if h:
             mark_published(h)
+            if is_case_hash(h):
+                state_set("last_case_date", datetime.now(TZ).date().isoformat())
         cleanup_image_files()
         clear_pending()
         suffix = f" з {len(urls)} фото" if urls else ""
@@ -532,6 +549,9 @@ async def do_scheduled_post(app, kind=None):
             "і я одразу запропоную наступний:\n\n" + pending_text,
             reply_markup=approval_keyboard())
         return
+    if kind != "case" and case_due_today():
+        logger.info("Кейс сьогодні ще не виходив, пропоную кейс у цьому слоті.")
+        kind = "case"
     text, h = next_unpublished(kind)
     if not text:
         await app.bot.send_message(OWNER_CHAT_ID,
