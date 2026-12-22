@@ -304,15 +304,21 @@ def is_case_hash(h):
     return any(k == "case" and post_hash(t) == h for t, k in fetch_bank())
 
 
-def case_due_today():
-    """Кейс має виходити щодня. Якщо слот 13:00 минув, а кейсу сьогодні ще не було
-       (ранковий пост чекав рішення, кейс пропустили), наступний слот теж пропонує кейс."""
+def case_offered_today():
+    """Кейс уже був сьогодні: запропонований або опублікований (байдуже, чи Артем його пропустив)."""
+    return state_get("last_case_date") == datetime.now(TZ).date().isoformat()
+
+
+def slot_kind(kind=None):
+    """Кейс рівно раз на день: у слот 13:00, а якщо той минув без кейсу, то в наступному.
+       Усе інше (і все після «Пропустити») бере звичайні теми."""
     if POST_HOUR_3 is None:
-        return False
-    now = datetime.now(TZ)
-    return (now.hour > POST_HOUR_3
-            and state_get("last_case_date") != now.date().isoformat()
-            and remaining_count("case") > 0)
+        return kind
+    if case_offered_today():
+        return "general"
+    if kind == "case" or datetime.now(TZ).hour > POST_HOUR_3:
+        return "case"
+    return "general"
 
 
 def remaining_count(kind=None):
@@ -549,10 +555,7 @@ async def do_scheduled_post(app, kind=None):
             "і я одразу запропоную наступний:\n\n" + pending_text,
             reply_markup=approval_keyboard())
         return
-    if kind != "case" and case_due_today():
-        logger.info("Кейс сьогодні ще не виходив, пропоную кейс у цьому слоті.")
-        kind = "case"
-    text, h = next_unpublished(kind)
+    text, h = next_unpublished(slot_kind(kind))
     if not text:
         await app.bot.send_message(OWNER_CHAT_ID,
             "📭 Банк тем порожній. Онови temy.md у GitHub.")
@@ -562,6 +565,8 @@ async def do_scheduled_post(app, kind=None):
             f"⚠️ Тема задовга ({len(text)}/{THREADS_MAX_LEN}). Скороти в банку:\n\n{text}")
         return
     await send_for_approval(app, text, h)
+    if is_case_hash(h):  # рахуємо кейс уже за пропозицію, інакше після «Пропустити» прийде ще один
+        state_set("last_case_date", datetime.now(TZ).date().isoformat())
 
 
 async def job_scheduled_post(ctx: ContextTypes.DEFAULT_TYPE):
