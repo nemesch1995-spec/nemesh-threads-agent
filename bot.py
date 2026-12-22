@@ -295,7 +295,7 @@ def next_unpublished(kind=None):
     for t, k in fresh:
         if kind is None or k == kind:
             return t, post_hash(t)
-    if fresh:
+    if fresh and kind != "general":  # звичайні закінчились: кейс замість них не підсовуємо
         return fresh[0][0], post_hash(fresh[0][0])
     return None, None
 
@@ -555,7 +555,12 @@ async def do_scheduled_post(app, kind=None):
             "і я одразу запропоную наступний:\n\n" + pending_text,
             reply_markup=approval_keyboard())
         return
-    text, h = next_unpublished(slot_kind(kind))
+    want = slot_kind(kind)
+    text, h = next_unpublished(want)
+    if not text and want == "general" and remaining_count():
+        await app.bot.send_message(OWNER_CHAT_ID,
+            "📭 Звичайні теми в банку закінчились, лишились тільки кейси (вони йдуть раз на день). Потрібен новий банк.")
+        return
     if not text:
         await app.bot.send_message(OWNER_CHAT_ID,
             "📭 Банк тем порожній. Онови temy.md у GitHub.")
